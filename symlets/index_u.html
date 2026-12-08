@@ -473,7 +473,8 @@ function renderTemplateTable() {
    ============================================================ */
 
 document.getElementById('addTpl').onclick = async () => {
-  const label = (document.getElementById('tplLabel').value || 'A').trim();
+  let label = (document.getElementById('tplLabel').value || 'A').trim();
+  if (!label || label === 'undefined') label = 'A';
   const files = document.getElementById('tplFiles').files;
   if (!files.length) { alert('Choose one or more audio files.'); return; }
   const { wavelet, level, mode, win } = opts();
@@ -540,7 +541,7 @@ document.getElementById('classifyFile').onclick = async () => {
     drawSignal(seg, `Uploaded clip (${f.name}) → predicted: ${pred.label ?? '?'}`);
     drawScatter();
     document.getElementById('testInfo').innerHTML =
-      `<span class="badge">Predicted: ${pred.label ?? '?'}</span> · ` +
+      `<span class="badge">Predicted: ${pred.label || '?'}</span> · ` +
       `nearest: ` + pred.distances.map(d => `${d.y}:${d.d.toFixed(3)}`).join(', ');
     featOut.textContent =
       `Feature vector (dim ${feats.length}):\n` +
@@ -564,7 +565,7 @@ document.getElementById('classifyGen').onclick = () => {
   drawSignal(seg, `Generated clip (${f} Hz) → predicted: ${pred.label ?? '?'}`);
   drawScatter();
   document.getElementById('testInfo').innerHTML =
-    `<span class="badge">Predicted: ${pred.label ?? '?'}</span> · ` +
+    `<span class="badge">Predicted: ${pred.label || '?'}</span> · ` +
     `nearest: ` + pred.distances.map(d => `${d.y}:${d.d.toFixed(3)}`).join(', ');
   featOut.textContent =
     `Feature vector (dim ${feats.length}):\n` +
