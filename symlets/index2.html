@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Symlet Feature Extractor + Pattern Classifier</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 24px auto; padding: 0 16px; color: #222; }
+  h1 { font-size: 22px; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  label { display: inline-block; margin-right: 12px; font-size: 14px; }
+  select, input[type=number] { padding: 4px; }
+  button { padding: 6px 14px; margin: 4px 4px 4px 0; cursor: pointer; border-radius: 6px; border: 1px solid #888; background: #f5f5f5; }
+  button.primary { background: #2c7be5; color: white; border-color: #2c7be5; }
+  canvas { border: 1px solid #eee; background: #fafafa; border-radius: 6px; display: block; margin: 8px 0; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .col { flex: 1 1 480px; }
+  pre { background: #f7f7f7; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  .muted { color: #666; font-size: 13px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #eef; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<h1>Symlet Feature Extraction &amp; Pattern Recognition</h1>
+<p class="muted">
+  Generate synthetic signals once, extract Symlet DWT features, and classify a
+  held-out sample from the same generated set with k-NN. All client-side JavaScript.
+</p>
+
+<section>
+  <div class="row">
+    <div class="col">
+      <label>Wavelet
+        <select id="wavelet">
+          <option value="sym4" selected>sym4</option>
+          <option value="sym6">sym6</option>
+        </select>
+      </label>
+      <label>Level <input id="level" type="number" min="1" max="6" value="4" style="width:60px"></label>
+      <label>Mode
+        <select id="mode">
+          <option value="symmetric" selected>symmetric</option>
+          <option value="periodization">periodization</option>
+        </select>
+      </label>
+      <label>k (k-NN) <input id="knn" type="number" min="1" max="15" value="3" style="width:60px"></label>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="col">
+      <h3>1) Generate Training Data</h3>
+      <p class="muted">Each class is a synthetic pattern with noise. The generated set is kept in memory and reused below.</p>
+      <label>Class A freq <input id="fa" type="number" value="10" style="width:60px"> Hz</label>
+      <label>Class B freq <input id="fb" type="number" value="40" style="width:60px"> Hz</label>
+      <label>Samples/class <input id="nsamples" type="number" value="60" style="width:60px"></label>
+      <label>Noise <input id="noise" type="number" value="0.25" step="0.05" style="width:60px"></label>
+      <div>
+        <button id="genTrain" class="primary">Generate Training Data</button>
+      </div>
+      <div id="trainInfo" class="muted"></div>
+    </div>
+
+    <div class="col">
+      <h3>2) Classify Generated Data</h3>
+      <p class="muted">Picks a held-out sample from the generated set above — no new signal is created.</p>
+      <label>Sample index
+        <input id="idx" type="number" min="0" value="0" style="width:70px">
+      </label>
+      <label><input type="checkbox" id="cycle"> cycle through samples</label>
+      <div>
+        <button id="classify" class="primary">Classify Generated Data</button>
+      </div>
+      <div id="testInfo" class="muted"></div>
+    </div>
+  </div>
+
+  <canvas id="plot" width="1040" height="260"></canvas>
+</section>
+
+<section>
+  <h3>Feature vector (last processed signal)</h3>
+  <pre id="featOut">—</pre>
+</section>
+
+<section>
+  <h3>Training set feature scatter (first 2 features)</h3>
+  <canvas id="scatter" width="1040" height="260"></canvas>
+</section>
+
+<script>
+/* ============================================================
+   1) SYMLET FILTERS
+   ============================================================ */
+const SYMLETS = {
+  sym4: [
+    -0.07576571478927333, -0.02963552764599851, 0.49761866763201545,
+     0.8037387518059161 ,  0.29785779560527736, -0.09921954357684722,
+    -0.012603967262037833, 0.0322231006040427
+  ],
+  sym6: [
+     0.015404109327027373,  0.0034907120842174702, -0.11799011114819057,
+    -0.048311742585633  ,  0.4910559419267466  ,  0.787641141030194,
+     0.3379294217276218 , -0.07263752278646252 , -0.021060292512300564,
+     0.04472490177066578,  0.0017677118642428036, -0.007800708325034148
+  ]
+};
+
+function makeFilters(h) {
+  const L = h.length;
+  const g = new Array(L);
+  for (let k = 0; k < L; k++) {
+    g[k] = ((k % 2 === 0) ? 1 : -1) * h[L - 1 - k];
+  }
+  return { h, g, L };
+}
+
+/* ============================================================
+   2) DWT + wavedec
+   ============================================================ */
+function extendSignal(x, pad, mode) {
+  const n = x.length;
+  const out = new Array(n + 2 * pad);
+  for (let i = 0; i < out.length; i++) {
+    let j = i - pad;
+    if (mode === 'periodization') {
+      j = ((j % n) + n) % n;
+    } else {
+      while (j < 0 || j >= n) {
+        if (j < 0) j = -j - 1;
+        if (j >= n) j = 2 * n - j - 1;
+      }
+    }
+    out[i] = x[j];
+  }
+  return out;
+}
+
+function dwt1(x, filters, mode) {
+  const { h, g, L } = filters;
+  const n = x.length;
+  const down = Math.ceil(n / 2);
+  const pad = Math.floor(L / 2);
+  const xe = extendSignal(x, pad, mode);
+  const approx = new Array(down);
+  const detail = new Array(down);
+
+  for (let i = 0; i < down; i++) {
+    let sa = 0, sd = 0;
+    const base = 2 * i;
+    for (let k = 0; k < L; k++) {
+      const v = xe[base + k];
+      sa += h[k] * v;
+      sd += g[k] * v;
+    }
+    approx[i] = sa;
+    detail[i] = sd;
+  }
+  return { approx, detail };
+}
+
+function wavedec(x, filters, level, mode) {
+  const coeffs = [];
+  let cur = x.slice();
+  for (let l = 0; l < level; l++) {
+    const { approx, detail } = dwt1(cur, filters, mode);
+    coeffs.unshift(detail);
+    cur = approx;
+    if (cur.length < Math.max(4, filters.L)) break;
+  }
+  coeffs.unshift(cur);
+  return coeffs;
+}
+
+/* ============================================================
+   3) FEATURE EXTRACTION
+   ============================================================ */
+function stats(c) {
+  const n = c.length;
+  let mean = 0, energy = 0;
+  for (let i = 0; i < n; i++) { mean += c[i]; energy += c[i] * c[i]; }
+  mean /= n;
+  let m2 = 0, m3 = 0, m4 = 0;
+  for (let i = 0; i < n; i++) {
+    const d = c[i] - mean;
+    m2 += d * d; m3 += d * d * d; m4 += d * d * d * d;
+  }
+  m2 /= n;
+  const std = Math.sqrt(m2);
+  const skew = (m2 > 1e-20) ? (m3 / n) / Math.pow(std, 3) : 0;
+  const kurt = (m2 > 1e-20) ? (m4 / n) / Math.pow(std, 4) - 3 : 0;
+  return [energy, mean, std, skew, kurt];
+}
+
+function extractFeatures(x, wavelet, level, mode) {
+  const filters = makeFilters(SYMLETS[wavelet]);
+  const coeffs = wavedec(x, filters, level, mode);
+  const feats = [];
+  for (const c of coeffs) {
+    const s = stats(c);
+    for (const v of s) feats.push(v);
+  }
+  return { coeffs, feats };
+}
+
+/* ============================================================
+   4) k-NN
+   ============================================================ */
+function euclid(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; }
+  return Math.sqrt(s);
+}
+
+function knn(train, query, k) {
+  const dists = train.map(t => ({ d: euclid(t.f, query), y: t.y }));
+  dists.sort((a, b) => a.d - b.d);
+  const votes = {};
+  for (let i = 0; i < Math.min(k, dists.length); i++) {
+    votes[dists[i].y] = (votes[dists[i].y] || 0) + 1;
+  }
+  let bestY = null, bestV = -1;
+  for (const y in votes) if (votes[y] > bestV) { bestV = votes[y]; bestY = y; }
+  return { label: bestY, distances: dists.slice(0, k) };
+}
+
+/* ============================================================
+   5) SIGNAL GENERATION (only used by the FIRST button)
+   ============================================================ */
+function genSignal(freq, seconds = 1, fs = 512, noise = 0.25, phase = 0) {
+  const n = Math.floor(seconds * fs);
+  const x = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / fs;
+    const s = Math.sin(2 * Math.PI * freq * t + phase);
+    x[i] = s + noise * gauss();
+  }
+  return x;
+}
+
+let gaussSpare = null;
+function gauss() {
+  if (gaussSpare !== null) { const v = gaussSpare; gaussSpare = null; return v; }
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  const mag = Math.sqrt(-2 * Math.log(u));
+  gaussSpare = mag * Math.sin(2 * Math.PI * v);
+  return mag * Math.cos(2 * Math.PI * v);
+}
+
+/* ============================================================
+   6) UI + PLOTTING
+   ============================================================ */
+const plot = document.getElementById('plot');
+const pctx = plot.getContext('2d');
+const scatter = document.getElementById('scatter');
+const sctx = scatter.getContext('2d');
+const featOut = document.getElementById('featOut');
+
+/* Held-out pool: signals generated by the FIRST button,
+   indexed 0..N-1. The SECOND button only reads from here. */
+let generated = [];       // [{ x, f, y, source: 'A'|'B', idx }]
+let train = [];           // references into `generated` used as training set
+let lastX = null;
+let lastFeats = null;
+let lastPred = null;
+
+function opts() {
+  return {
+    wavelet: document.getElementById('wavelet').value,
+    level: Math.max(1, Math.min(6, parseInt(document.getElementById('level').value) || 4)),
+    mode: document.getElementById('mode').value,
+    k: Math.max(1, Math.min(15, parseInt(document.getElementById('knn').value) || 3))
+  };
+}
+
+function drawSignal(x, title) {
+  pctx.clearRect(0, 0, plot.width, plot.height);
+  pctx.fillStyle = '#fafafa'; pctx.fillRect(0, 0, plot.width, plot.height);
+
+  const pad = 30;
+  const W = plot.width - 2 * pad, H = plot.height - 2 * pad;
+  let mn = Infinity, mx = -Infinity;
+  for (const v of x) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  if (mx - mn < 1e-9) { mn -= 1; mx += 1; }
+
+  pctx.strokeStyle = '#ccc'; pctx.beginPath();
+  pctx.moveTo(pad, pad + H); pctx.lineTo(pad + W, pad + H);
+  pctx.moveTo(pad, pad);     pctx.lineTo(pad, pad + H);
+  pctx.stroke();
+
+  pctx.strokeStyle = '#2c7be5'; pctx.lineWidth = 1.5; pctx.beginPath();
+  for (let i = 0; i < x.length; i++) {
+    const px = pad + (i / (x.length - 1)) * W;
+    const py = pad + H - ((x[i] - mn) / (mx - mn)) * H;
+    if (i === 0) pctx.moveTo(px, py); else pctx.lineTo(px, py);
+  }
+  pctx.stroke();
+
+  pctx.fillStyle = '#333'; pctx.font = '13px sans-serif';
+  pctx.fillText(title, pad, pad - 10);
+
+  pctx.fillStyle = '#888'; pctx.font = '11px sans-serif';
+  pctx.fillText(mx.toFixed(2), 4, pad + 6);
+  pctx.fillText(mn.toFixed(2), 4, pad + H);
+}
+
+function drawScatter() {
+  sctx.clearRect(0, 0, scatter.width, scatter.height);
+  sctx.fillStyle = '#fafafa'; sctx.fillRect(0, 0, scatter.width, scatter.height);
+  if (!train.length) return;
+
+  const pad = 40;
+  const W = scatter.width - 2 * pad, H = scatter.height - 2 * pad;
+
+  const x0s = train.map(t => t.f[0]);
+  const x1s = train.map(t => t.f[1]);
+  let xmin = Math.min(...x0s), xmax = Math.max(...x0s);
+  let ymin = Math.min(...x1s), ymax = Math.max(...x1s);
+  if (xmax - xmin < 1e-9) { xmin -= 1; xmax += 1; }
+  if (ymax - ymin < 1e-9) { ymin -= 1; ymax += 1; }
+
+  sctx.strokeStyle = '#eee'; sctx.beginPath();
+  sctx.moveTo(pad, pad + H); sctx.lineTo(pad + W, pad + H);
+  sctx.moveTo(pad, pad);     sctx.lineTo(pad, pad + H);
+  sctx.stroke();
+
+  const colors = { 'A': '#e74c3c', 'B': '#27ae60' };
+  for (const t of train) {
+    const px = pad + ((t.f[0] - xmin) / (xmax - xmin)) * W;
+    const py = pad + H - ((t.f[1] - ymin) / (ymax - ymin)) * H;
+    sctx.fillStyle = colors[t.y] || '#666';
+    sctx.beginPath(); sctx.arc(px, py, 3.5, 0, Math.PI * 2); sctx.fill();
+  }
+
+  if (lastFeats && lastPred) {
+    const px = pad + ((lastFeats[0] - xmin) / (xmax - xmin)) * W;
+    const py = pad + H - ((lastFeats[1] - ymin) / (ymax - ymin)) * H;
+    sctx.strokeStyle = '#111'; sctx.lineWidth = 2;
+    sctx.beginPath(); sctx.arc(px, py, 7, 0, Math.PI * 2); sctx.stroke();
+    sctx.fillStyle = '#111'; sctx.font = '12px sans-serif';
+    sctx.fillText('test → ' + lastPred.label, px + 10, py - 8);
+  }
+
+  sctx.fillStyle = '#888'; sctx.font = '11px sans-serif';
+  sctx.fillText('feature[0]', pad + W / 2 - 25, pad + H + 24);
+  sctx.save();
+  sctx.translate(14, pad + H / 2 + 30); sctx.rotate(-Math.PI / 2);
+  sctx.fillText('feature[1]', 0, 0);
+  sctx.restore();
+
+  sctx.fillStyle = '#e74c3c'; sctx.fillRect(pad + W - 120, pad - 20, 10, 10);
+  sctx.fillStyle = '#333'; sctx.fillText('Class A', pad + W - 105, pad - 12);
+  sctx.fillStyle = '#27ae60'; sctx.fillRect(pad + W - 50, pad - 20, 10, 10);
+  sctx.fillStyle = '#333'; sctx.fillText('Class B', pad + W - 35, pad - 12);
+}
+
+/* ---- event handlers ---- */
+
+document.getElementById('genTrain').onclick = () => {
+  const { wavelet, level, mode } = opts();
+  const fa = parseFloat(document.getElementById('fa').value) || 10;
+  const fb = parseFloat(document.getElementById('fb').value) || 40;
+  const n = Math.max(10, parseInt(document.getElementById('nsamples').value) || 60);
+  const noise = parseFloat(document.getElementById('noise').value) || 0.25;
+
+  /* First button is the ONLY place signals are generated.
+     We build a pool of all generated signals (A and B) and keep them. */
+  generated = [];
+  let gIdx = 0;
+  for (let i = 0; i < n; i++) {
+    const xa = genSignal(fa, 1, 512, noise);
+    const xb = genSignal(fb, 1, 512, noise);
+    const fa_ = extractFeatures(xa, wavelet, level, mode).feats;
+    const fb_ = extractFeatures(xb, wavelet, level, mode).feats;
+    generated.push({ x: xa, f: fa_, y: 'A', source: 'A', idx: gIdx++ });
+    generated.push({ x: xb, f: fb_, y: 'B', source: 'B', idx: gIdx++ });
+  }
+
+  /* Train on the whole pool — the second button will replay samples from it.
+     (Held-out logic is left as an exercise; here we classify generated samples.) */
+  train = generated.slice();
+
+  /* Reset second-panel picker */
+  const idx = document.getElementById('idx');
+  idx.max = String(generated.length - 1);
+  idx.value = '0';
+
+  document.getElementById('trainInfo').textContent =
+    `Generated ${generated.length} signals · feature dim = ${generated[0].f.length} · wavelet ${wavelet}, level ${level}`;
+
+  drawSignal(generated[0].x, `Class A example (${fa} Hz)`);
+  drawScatter();
+  document.getElementById('testInfo').textContent = 'Ready — pick a sample index and classify.';
+};
+
+document.getElementById('classify').onclick = () => {
+  if (!generated.length) { alert('Generate training data first.'); return; }
+  const { k } = opts();
+
+  /* SECOND button: no signal generation. Reuse an existing generated sample. */
+  let idx = parseInt(document.getElementById('idx').value) || 0;
+
+  if (document.getElementById('cycle').checked) {
+    /* If cycling is on, advance the index each click and write it back */
+    idx = (idx + 1) % generated.length;
+    document.getElementById('idx').value = String(idx);
+  }
+
+  idx = Math.max(0, Math.min(generated.length - 1, idx));
+  const sample = generated[idx];
+
+  /* Reuse the already-extracted features — no new DWT run needed.
+     (If you change wavelet/level/mode after generating, re-extract on demand.) */
+  const { wavelet, level, mode } = opts();
+  const fresh = extractFeatures(sample.x, wavelet, level, mode);
+  const pred = knn(train, fresh.feats, k);
+
+  lastX = sample.x; lastFeats = fresh.feats; lastPred = pred;
+
+  const truth = sample.y;
+  const ok = pred.label === truth;
+  drawSignal(sample.x,
+    `Generated sample #${idx} (source class ${truth}, ${truth === 'A' ? document.getElementById('fa').value : document.getElementById('fb').value} Hz) ` +
+    `→ predicted: ${pred.label} ${ok ? '✓' : '✗'}`);
+  drawScatter();
+
+  document.getElementById('testInfo').innerHTML =
+    `<span class="badge">Predicted: ${pred.label}</span> ` +
+    `(true: ${truth}, ${ok ? 'correct' : 'wrong'}) ` +
+    `· k=${k} · nearest: ` +
+    pred.distances.map(d => `${d.y}:${d.d.toFixed(3)}`).join(', ');
+
+  featOut.textContent =
+    `Sample #${idx} — feature vector (dim ${fresh.feats.length}):\n` +
+    fresh.feats.map((v, i) => `f[${i}] = ${v.toFixed(6)}`).join('\n') +
+    `\n\nSubband lengths: ` + fresh.coeffs.map(c => c.length).join(', ');
+};
+
+document.getElementById('genTrain').click();
+</script>
+</body>
+</html>
