@@ -259,8 +259,15 @@ function euclid(a, b) {
 
 function knn(train, query, k) {
   if (!train.length) return { label: null, distances: [] };
-  if (!query.length) return { label: null, distances: [] };
-  const dists = train.map(t => ({ d: euclid(t.f, query), y: t.y }));
+  if (!query || !query.length) return { label: null, distances: [] };
+
+  const dists = train
+    .filter(t => Array.isArray(t.f) && t.f.length === query.length)
+    .map(t => ({ d: euclid(t.f, query), y: t.label ?? t.y }))
+    .filter(t => t.y != null && t.y !== 'undefined');
+
+  if (!dists.length) return { label: null, distances: [] };
+
   dists.sort((a, b) => a.d - b.d);
   const votes = {};
   for (let i = 0; i < Math.min(k, dists.length); i++) {
@@ -270,7 +277,7 @@ function knn(train, query, k) {
   for (const y in votes) if (votes[y] > bestV) { bestV = votes[y]; bestY = y; }
   return { label: bestY, distances: dists.slice(0, k) };
 }
-
+  
 /* ============================================================
    5) AUDIO DECODE + WINDOWING
    ============================================================ */
@@ -402,12 +409,15 @@ function drawSignal(x, title) {
 function drawScatter() {
   sctx.clearRect(0, 0, scatter.width, scatter.height);
   sctx.fillStyle = '#fafafa'; sctx.fillRect(0, 0, scatter.width, scatter.height);
-  if (!templates.length) return;
+  const valid = templates.filter(t => Array.isArray(t.f) && t.f.length >= 2);
+  if (!valid.length) return;
   const pad = 40;
   const W = scatter.width - 2 * pad, H = scatter.height - 2 * pad;
 
-  const x0s = templates.map(t => t.f[0]);
-  const x1s = templates.map(t => t.f[1]);
+  // const x0s = templates.map(t => t.f[0]);
+  // const x1s = templates.map(t => t.f[1]);
+  const x0s = valid.map(t => t.f[0]);
+  const x1s = valid.map(t => t.f[1]);
   let xmin = Math.min(...x0s), xmax = Math.max(...x0s);
   let ymin = Math.min(...x1s), ymax = Math.max(...x1s);
   if (xmax - xmin < 1e-9) { xmin -= 1; xmax += 1; }
@@ -418,7 +428,7 @@ function drawScatter() {
   sctx.moveTo(pad, pad);     sctx.lineTo(pad, pad + H);
   sctx.stroke();
 
-  for (const t of templates) {
+  for (const t of valid) {
     const px = pad + ((t.f[0] - xmin) / (xmax - xmin)) * W;
     const py = pad + H - ((t.f[1] - ymin) / (ymax - ymin)) * H;
     sctx.fillStyle = t.color;
@@ -484,7 +494,7 @@ document.getElementById('addTpl').onclick = async () => {
       const seg = centeredWindow(data, sr, win, 1024);
       const { feats } = extractFeatures(seg, wavelet, level, mode);
       templates.push({
-        label, f: feats, x: seg, sr, duration,
+        label, y: label, f: feats, x: seg, sr, duration,
         src: `upload: ${file.name}`, color: colorFor(label)
       });
     } catch (e) {
@@ -508,7 +518,7 @@ document.getElementById('genTpl').onclick = () => {
       const seg = centeredWindow(x, 512, 0.5, 1024);
       const { feats } = extractFeatures(seg, wavelet, level, mode);
       templates.push({
-        label, f: feats, x: seg, sr: 512, duration: 1,
+        label, y: label, f: feats, x: seg, sr: 512, duration: 1,
         src: `generated ${f} Hz`, color: colorFor(label)
       });
     }
