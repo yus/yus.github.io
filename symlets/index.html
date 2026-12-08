@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Symlet Feature Extractor — Audio Templates + Analysis</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 1150px; margin: 24px auto; padding: 0 16px; color: #222; }
+  h1 { font-size: 22px; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin: 16px 0; }
+  label { display: inline-block; margin-right: 12px; font-size: 14px; }
+  select, input[type=number], input[type=file], input[type=text] { padding: 4px; }
+  button { padding: 6px 14px; margin: 4px 4px 4px 0; cursor: pointer; border-radius: 6px; border: 1px solid #888; background: #f5f5f5; }
+  button.primary { background: #2c7be5; color: white; border-color: #2c7be5; }
+  button.danger  { background: #fff; color: #c0392b; border-color: #c0392b; }
+  canvas { border: 1px solid #eee; background: #fafafa; border-radius: 6px; display: block; margin: 8px 0; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .col { flex: 1 1 500px; }
+  pre { background: #f7f7f7; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; max-height: 260px; }
+  .muted { color: #666; font-size: 13px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #eef; font-size: 12px; }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  th, td { border-bottom: 1px solid #eee; padding: 4px 6px; text-align: left; }
+  th { background: #fafafa; }
+  .hero-svg { display: flex; justify-content: center; }
+  .hero-svg svg { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+
+<h1>Symlet Feature Extraction — Audio Templates &amp; Analysis</h1>
+<p class="muted">
+  Upload audio clips to build labeled templates, then classify any clip (uploaded or generated)
+  by Symlet-DWT features with k-NN. Everything runs client-side in plain JavaScript.
+</p>
+
+<!-- ===== Symlet illustration (moved here, right after the header) ===== -->
+<section>
+  <div class="hero-svg">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" font-family="Arial, sans-serif" role="img" aria-label="Symlet wavelet examples: scaling and wavelet functions for Sym2 through Sym5">
+      <defs>
+        <style>
+          .title { font-size: 20px; font-weight: bold; fill: #2c3e50; text-anchor: middle; }
+          .subtitle { font-size: 14px; fill: #7f8c8d; text-anchor: middle; }
+          .label { font-size: 13px; fill: #34495e; text-anchor: middle; }
+          .axis { stroke: #bdc3c7; stroke-width: 1; }
+          .grid { stroke: #ecf0f1; stroke-width: 0.5; }
+          .wave { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+        </style>
+      </defs>
+
+      <rect width="800" height="600" fill="#fafafa" rx="10"/>
+
+      <text x="400" y="35" class="title">Symlet Wavelet Examples</text>
+      <text x="400" y="58" class="subtitle">Scaling functions and wavelet functions for different Symlet orders</text>
+
+      <!-- Sym2 -->
+      <g transform="translate(40, 80)">
+        <rect width="340" height="240" fill="white" rx="8" stroke="#e0e0e0" stroke-width="1"/>
+        <text x="170" y="22" class="label" font-weight="bold">Symlet 2</text>
+        <line x1="30" y1="180" x2="310" y2="180" class="axis"/>
+        <line x1="30" y1="50" x2="30" y2="190" class="axis"/>
+        <path class="wave" stroke="#e74c3c" d="M40,180 L60,180 L60,60 L100,60 L100,180 L160,180 L160,60 L200,60 L200,180 L260,180 L260,60 L300,60 L300,180"/>
+        <path class="wave" stroke="#3498db" stroke-dasharray="6,3" d="M40,120 L50,120 L60,100 L70,140 L80,60 L90,160 L100,80 L110,160 L120,80 L130,140 L140,100 L150,120 L160,120 L170,100 L180,140 L190,60 L200,160 L210,80 L220,160 L230,80 L240,140 L250,100 L260,120 L300,120"/>
+        <line x1="60" y1="215" x2="90" y2="215" stroke="#e74c3c" stroke-width="2.5"/>
+        <text x="98" y="219" font-size="11" fill="#555">φ (scaling)</text>
+        <line x1="180" y1="215" x2="210" y2="215" stroke="#3498db" stroke-width="2.5" stroke-dasharray="6,3"/>
+        <text x="218" y="219" font-size="11" fill="#555">ψ (wavelet)</text>
+      </g>
+
+      <!-- Sym3 -->
+      <g transform="translate(420, 80)">
+        <rect width="340" height="240" fill="white" rx="8" stroke="#e0e0e0" stroke-width="1"/>
+        <text x="170" y="22" class="label" font-weight="bold">Symlet 3</text>
+        <line x1="30" y1="180" x2="310" y2="180" class="axis"/>
+        <line x1="30" y1="50" x2="30" y2="190" class="axis"/>
+        <path class="wave" stroke="#e74c3c" d="M40,180 L55,180 L65,140 L80,140 L85,70 L100,70 L105,140 L120,140 L130,180 L160,180 L170,140 L185,140 L190,70 L205,70 L210,140 L225,140 L235,180 L260,180"/>
+        <path class="wave" stroke="#3498db" stroke-dasharray="6,3" d="M40,120 L50,120 L60,90 L70,150 L80,80 L90,130 L100,70 L110,140 L120,60 L130,150 L140,90 L150,130 L160,110 L170,140 L180,80 L190,150 L200,70 L210,140 L220,90 L230,150 L240,110 L250,130 L260,120 L280,120"/>
+        <line x1="60" y1="215" x2="90" y2="215" stroke="#e74c3c" stroke-width="2.5"/>
+        <text x="98" y="219" font-size="11" fill="#555">φ (scaling)</text>
+        <line x1="180" y1="215" x2="210" y2="215" stroke="#3498db" stroke-width="2.5" stroke-dasharray="6,3"/>
+        <text x="218" y="219" font-size="11" fill="#555">ψ (wavelet)</text>
+      </g>
+
+      <!-- Sym4 -->
+      <g transform="translate(40, 340)">
+        <rect width="340" height="240" fill="white" rx="8" stroke="#e0e0e0" stroke-width="1"/>
+        <text x="170" y="22" class="label" font-weight="bold">Symlet 4</text>
+        <line x1="30" y1="180" x2="310" y2="180" class="axis"/>
+        <line x1="30" y1="50" x2="30" y2="190" class="axis"/>
+        <path class="wave" stroke="#e74c3c" d="M40,180 L50,180 L58,155 L68,155 L72,100 L82,100 L88,65 L98,65 L102,100 L112,100 L118,155 L128,155 L136,180 L155,180 L163,155 L173,155 L177,100 L187,100 L193,65 L203,65 L207,100 L217,100 L223,155 L233,155 L241,180 L260,180"/>
+        <path class="wave" stroke="#3498db" stroke-dasharray="6,3" d="M40,120 L48,120 L56,100 L64,140 L70,90 L78,150 L86,75 L94,145 L100,65 L108,155 L116,80 L124,140 L130,95 L138,145 L146,85 L154,150 L160,70 L168,140 L176,85 L184,145 L192,95 L200,150 L208,80 L216,140 L224,100 L232,130 L240,110 L255,120 L270,120"/>
+        <line x1="60" y1="215" x2="90" y2="215" stroke="#e74c3c" stroke-width="2.5"/>
+        <text x="98" y="219" font-size="11" fill="#555">φ (scaling)</text>
+        <line x1="180" y1="215" x2="210" y2="215" stroke="#3498db" stroke-width="2.5" stroke-dasharray="6,3"/>
+        <text x="218" y="219" font-size="11" fill="#555">ψ (wavelet)</text>
+      </g>
+
+      <!-- Sym5 -->
+      <g transform="translate(420, 340)">
+        <rect width="340" height="240" fill="white" rx="8" stroke="#e0e0e0" stroke-width="1"/>
+        <text x="170" y="22" class="label" font-weight="bold">Symlet 5</text>
+        <line x1="30" y1="180" x2="310" y2="180" class="axis"/>
+        <line x1="30" y1="50" x2="30" y2="190" class="axis"/>
+        <path class="wave" stroke="#e74c3c" d="M40,180 L48,180 L54,165 L62,165 L66,140 L74,140 L78,110 L86,110 L90,80 L98,80 L102,60 L110,60 L114,80 L122,80 L126,110 L134,110 L138,140 L146,140 L150,165 L158,165 L164,180 L180,180 L186,165 L194,165 L198,140 L206,140 L210,110 L218,110 L222,80 L230,80 L234,60 L242,60 L246,80 L254,80 L258,110 L266,110 L270,140 L278,140 L282,165 L290,165 L296,180 L310,180"/>
+        <path class="wave" stroke="#3498db" stroke-dasharray="6,3" d="M40,120 L46,120 L52,105 L58,135 L64,95 L70,145 L76,85 L82,155 L88,75 L94,150 L100,70 L106,145 L112,85 L118,140 L124,95 L130,135 L136,105 L142,130 L148,100 L154,135 L160,90 L166,140 L172,85 L178,145 L184,80 L190,150 L196,90 L202,140 L208,95 L214,135 L220,105 L226,130 L232,110 L238,125 L244,115 L255,120 L270,120"/>
+        <line x1="60" y1="215" x2="90" y2="215" stroke="#e74c3c" stroke-width="2.5"/>
+        <text x="98" y="219" font-size="11" fill="#555">φ (scaling)</text>
+        <line x1="180" y1="215" x2="210" y2="215" stroke="#3498db" stroke-width="2.5" stroke-dasharray="6,3"/>
+        <text x="218" y="219" font-size="11" fill="#555">ψ (wavelet)</text>
+      </g>
+
+      <text x="400" y="595" font-size="11" fill="#95a5a6" text-anchor="middle">
+        Symlets are near-symmetric orthogonal wavelets · Higher orders provide more vanishing moments and smoother approximations
+      </text>
+    </svg>
+  </div>
+</section>
+<!-- ===== end illustration ===== -->
+
+<section>
+  <div class="row">
+    <div class="col">
+      <label>Wavelet
+        <select id="wavelet">
+          <option value="sym4" selected>sym4</option>
+          <option value="sym6">sym6</option>
+        </select>
+      </label>
+      <label>Level <input id="level" type="number" min="1" max="7" value="5" style="width:60px"></label>
+      <label>Mode
+        <select id="mode">
+          <option value="symmetric" selected>symmetric</option>
+          <option value="periodization">periodization</option>
+        </select>
+      </label>
+      <label>k (k-NN) <input id="knn" type="number" min="1" max="15" value="3" style="width:60px"></label>
+      <label>Window (s) <input id="win" type="number" value="0.5" step="0.1" min="0.1" style="width:70px"></label>
+    </div>
+  </div>
+  <p class="muted">
+    Audio is decoded, mixed to mono, loudness-normalized, and a fixed window is taken from the center.
+    Features are scale-invariant (energy ratios + statistics per Symlet subband).
+  </p>
+</section>
+
+<section>
+  <h3>1) Build templates from audio</h3>
+  <div class="row">
+    <div class="col">
+      <p class="muted">Upload one or more audio files. They are added to the template pool with the label below.</p>
+      <label>Label <input id="tplLabel" type="text" value="A" style="width:80px"></label>
+      <label>File(s) <input id="tplFiles" type="file" accept="audio/*" multiple></label>
+      <div><button id="addTpl" class="primary">Add as templates</button></div>
+      <div id="tplInfo" class="muted"></div>
+    </div>
+    <div class="col">
+      <p class="muted">Optional: generate synthetic templates (same pipeline as before) to sanity-check the setup.</p>
+      <label>Class A freq <input id="fa" type="number" value="10" style="width:60px"> Hz</label>
+      <label>Class B freq <input id="fb" type="number" value="40" style="width:60px"> Hz</label>
+      <label>Samples/class <input id="nsamples" type="number" value="30" style="width:60px"></label>
+      <label>Noise <input id="noise" type="number" value="0.25" step="0.05" style="width:60px"></label>
+      <div><button id="genTpl">Generate synthetic templates</button></div>
+    </div>
+  </div>
+
+  <table id="tplTable">
+    <thead><tr><th>#</th><th>Label</th><th>Source</th><th>Duration</th><th>Features</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div><button id="clearTpl" class="danger">Clear templates</button></div>
+</section>
+
+<section>
+  <h3>2) Analyze a clip</h3>
+  <div class="row">
+    <div class="col">
+      <p class="muted">Upload an audio clip to classify against the current templates.</p>
+      <label>File <input id="testFile" type="file" accept="audio/*"></label>
+      <div><button id="classifyFile" class="primary">Analyze uploaded clip</button></div>
+    </div>
+    <div class="col">
+      <p class="muted">Or classify a generated clip (no new generation unless you press the button).</p>
+      <label>Freq <input id="ftest" type="number" value="10" style="width:70px"> Hz</label>
+      <div><button id="classifyGen" class="primary">Classify generated clip</button></div>
+    </div>
+  </div>
+  <canvas id="plot" width="1080" height="240"></canvas>
+  <div id="testInfo" class="muted"></div>
+</section>
+
+<section>
+  <h3>Feature vector (last analyzed clip)</h3>
+  <pre id="featOut">—</pre>
+</section>
+
+<section>
+  <h3>Template scatter (feature[0] vs feature[1])</h3>
+  <canvas id="scatter" width="1080" height="260"></canvas>
+</section>
+
+<script>
+/* ============================================================
+   1) SYMLET FILTERS
+   ============================================================ */
+const SYMLETS = {
+  sym4: [
+    -0.07576571478927333, -0.02963552764599851, 0.49761866763201545,
+     0.8037387518059161 ,  0.29785779560527736, -0.09921954357684722,
+    -0.012603967262037833, 0.0322231006040427
+  ],
+  sym6: [
+     0.015404109327027373,  0.0034907120842174702, -0.11799011114819057,
+    -0.048311742585633  ,  0.4910559419267466  ,  0.787641141030194,
+     0.3379294217276218 , -0.07263752278646252 , -0.021060292512300564,
+     0.04472490177066578,  0.0017677118642428036, -0.007800708325034148
+  ]
+};
+
+function makeFilters(h) {
+  const L = h.length;
+  const g = new Array(L);
+  for (let k = 0; k < L; k++) g[k] = ((k % 2 === 0) ? 1 : -1) * h[L - 1 - k];
+  return { h, g, L };
+}
+
+/* ============================================================
+   2) DWT + wavedec
+   ============================================================ */
+function extendSignal(x, pad, mode) {
+  const n = x.length;
+  const out = new Array(n + 2 * pad);
+  for (let i = 0; i < out.length; i++) {
+    let j = i - pad;
+    if (mode === 'periodization') {
+      j = ((j % n) + n) % n;
+    } else {
+      while (j < 0 || j >= n) {
+        if (j < 0) j = -j - 1;
+        if (j >= n) j = 2 * n - j - 1;
+      }
+    }
+    out[i] = x[j];
+  }
+  return out;
+}
+
+function dwt1(x, filters, mode) {
+  const { h, g, L } = filters;
+  const n = x.length;
+  const down = Math.ceil(n / 2);
+  const pad = Math.floor(L / 2);
+  const xe = extendSignal(x, pad, mode);
+  const approx = new Array(down);
+  const detail = new Array(down);
+  for (let i = 0; i < down; i++) {
+    let sa = 0, sd = 0;
+    const base = 2 * i;
+    for (let k = 0; k < L; k++) {
+      const v = xe[base + k];
+      sa += h[k] * v;
+      sd += g[k] * v;
+    }
+    approx[i] = sa;
+    detail[i] = sd;
+  }
+  return { approx, detail };
+}
+
+function wavedec(x, filters, level, mode) {
+  const coeffs = [];
+  let cur = x.slice();
+  for (let l = 0; l < level; l++) {
+    const { approx, detail } = dwt1(cur, filters, mode);
+    coeffs.unshift(detail);
+    cur = approx;
+    if (cur.length < Math.max(4, filters.L)) break;
+  }
+  coeffs.unshift(cur);
+  return coeffs;
+}
+
+/* ============================================================
+   3) NORMALIZATION + FEATURE EXTRACTION
+   Scale-invariant: energy ratios + stats per subband.
+   ============================================================ */
+function normalize(x) {
+  const n = x.length;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += x[i];
+  mean /= n;
+  let m2 = 0;
+  for (let i = 0; i < n; i++) { const d = x[i] - mean; m2 += d * d; }
+  const std = Math.sqrt(m2 / n) || 1;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = (x[i] - mean) / std;
+  return out;
+}
+
+function stats(c) {
+  const n = c.length;
+  let mean = 0, energy = 0;
+  for (let i = 0; i < n; i++) { mean += c[i]; energy += c[i] * c[i]; }
+  mean /= n;
+  let m2 = 0, m3 = 0, m4 = 0;
+  for (let i = 0; i < n; i++) {
+    const d = c[i] - mean;
+    m2 += d * d; m3 += d * d * d; m4 += d * d * d * d;
+  }
+  m2 /= n;
+  const std = Math.sqrt(m2);
+  const skew = (m2 > 1e-20) ? (m3 / n) / Math.pow(std, 3) : 0;
+  const kurt = (m2 > 1e-20) ? (m4 / n) / Math.pow(std, 4) - 3 : 0;
+  return { energy, mean, std, skew, kurt };
+}
+
+function extractFeatures(x, wavelet, level, mode) {
+  const xn = normalize(x);
+  const filters = makeFilters(SYMLETS[wavelet]);
+  const coeffs = wavedec(xn, filters, level, mode);
+  const feats = [];
+  let totalE = 0;
+  const per = coeffs.map(c => {
+    const s = stats(c);
+    totalE += s.energy;
+    return s;
+  });
+  const denom = totalE || 1;
+  for (const s of per) {
+    feats.push(s.energy / denom);   // scale-invariant band energy ratio
+    feats.push(s.std);
+    feats.push(s.skew);
+    feats.push(s.kurt);
+  }
+  return { coeffs, feats };
+}
+
+/* ============================================================
+   4) k-NN  (reads t.label, falls back to t.y)
+   ============================================================ */
+function euclid(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; }
+  return Math.sqrt(s);
+}
+
+function knn(train, query, k) {
+  if (!train.length) return { label: null, distances: [] };
+  if (!query || !query.length) return { label: null, distances: [] };
+
+  const dists = train
+    .filter(t => Array.isArray(t.f) && t.f.length === query.length)
+    .map(t => ({ d: euclid(t.f, query), y: (t.label ?? t.y) }))
+    .filter(t => t.y != null && t.y !== 'undefined');
+
+  if (!dists.length) return { label: null, distances: [] };
+
+  dists.sort((a, b) => a.d - b.d);
+  const votes = {};
+  for (let i = 0; i < Math.min(k, dists.length); i++) {
+    votes[dists[i].y] = (votes[dists[i].y] || 0) + 1;
+  }
+  let bestY = null, bestV = -1;
+  for (const y in votes) if (votes[y] > bestV) { bestV = votes[y]; bestY = y; }
+  return { label: bestY, distances: dists.slice(0, k) };
+}
+
+/* ============================================================
+   5) AUDIO DECODE + WINDOWING
+   ============================================================ */
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+async function decodeAudioFile(file) {
+  const buf = await file.arrayBuffer();
+  const audio = await getAudioCtx().decodeAudioData(buf);
+  const chs = audio.numberOfChannels;
+  const n = audio.length;
+  const mono = new Float32Array(n);
+  for (let c = 0; c < chs; c++) {
+    const d = audio.getChannelData(c);
+    for (let i = 0; i < n; i++) mono[i] += d[i];
+  }
+  if (chs > 1) for (let i = 0; i < n; i++) mono[i] /= chs;
+  return { data: Array.from(mono), sr: audio.sampleRate, duration: audio.duration };
+}
+
+function resampleTo(x, targetLen) {
+  const n = x.length;
+  if (n === targetLen) return x.slice();
+  const out = new Array(targetLen);
+  for (let i = 0; i < targetLen; i++) {
+    const t = (i / (targetLen - 1)) * (n - 1);
+    const i0 = Math.floor(t), i1 = Math.min(n - 1, i0 + 1), frac = t - i0;
+    out[i] = x[i0] * (1 - frac) + x[i1] * frac;
+  }
+  return out;
+}
+
+function centeredWindow(x, sr, seconds, targetLen = 1024) {
+  const winLen = Math.min(x.length, Math.max(16, Math.round(sr * seconds)));
+  const start = Math.max(0, Math.floor((x.length - winLen) / 2));
+  const seg = x.slice(start, start + winLen);
+  return resampleTo(seg, targetLen);
+}
+
+/* ============================================================
+   6) GENERATED SIGNAL (optional templates / sanity check)
+   ============================================================ */
+function genSignal(freq, seconds = 1, fs = 512, noise = 0.25, phase = 0) {
+  const n = Math.floor(seconds * fs);
+  const x = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / fs;
+    x[i] = Math.sin(2 * Math.PI * freq * t + phase) + noise * gauss();
+  }
+  return x;
+}
+let gaussSpare = null;
+function gauss() {
+  if (gaussSpare !== null) { const v = gaussSpare; gaussSpare = null; return v; }
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  const mag = Math.sqrt(-2 * Math.log(u));
+  gaussSpare = mag * Math.sin(2 * Math.PI * v);
+  return mag * Math.cos(2 * Math.PI * v);
+}
+
+/* ============================================================
+   7) STATE + UI
+   ============================================================ */
+const plot = document.getElementById('plot');
+const pctx = plot.getContext('2d');
+const scatter = document.getElementById('scatter');
+const sctx = scatter.getContext('2d');
+const featOut = document.getElementById('featOut');
+const tplBody = document.querySelector('#tplTable tbody');
+
+let templates = [];
+let palette = ['#e74c3c','#27ae60','#2c7be5','#8e44ad','#e67e22','#16a085','#c0392b','#7f8c8d'];
+let colorMap = {};
+let nextColor = 0;
+
+let lastX = null;
+let lastFeats = null;
+let lastPred = null;
+
+function colorFor(label) {
+  if (!colorMap[label]) colorMap[label] = palette[(nextColor++) % palette.length];
+  return colorMap[label];
+}
+
+function opts() {
+  return {
+    wavelet: document.getElementById('wavelet').value,
+    level: Math.max(1, Math.min(7, parseInt(document.getElementById('level').value) || 5)),
+    mode: document.getElementById('mode').value,
+    k: Math.max(1, Math.min(15, parseInt(document.getElementById('knn').value) || 3)),
+    win: Math.max(0.05, parseFloat(document.getElementById('win').value) || 0.5)
+  };
+}
+
+function drawSignal(x, title) {
+  pctx.clearRect(0, 0, plot.width, plot.height);
+  pctx.fillStyle = '#fafafa'; pctx.fillRect(0, 0, plot.width, plot.height);
+  const pad = 30;
+  const W = plot.width - 2 * pad, H = plot.height - 2 * pad;
+  let mn = Infinity, mx = -Infinity;
+  for (const v of x) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  if (mx - mn < 1e-9) { mn -= 1; mx += 1; }
+  pctx.strokeStyle = '#ccc'; pctx.beginPath();
+  pctx.moveTo(pad, pad + H); pctx.lineTo(pad + W, pad + H);
+  pctx.moveTo(pad, pad);     pctx.lineTo(pad, pad + H);
+  pctx.stroke();
+  pctx.strokeStyle = '#2c7be5'; pctx.lineWidth = 1.5; pctx.beginPath();
+  for (let i = 0; i < x.length; i++) {
+    const px = pad + (i / (x.length - 1)) * W;
+    const py = pad + H - ((x[i] - mn) / (mx - mn)) * H;
+    if (i === 0) pctx.moveTo(px, py); else pctx.lineTo(px, py);
+  }
+  pctx.stroke();
+  pctx.fillStyle = '#333'; pctx.font = '13px sans-serif';
+  pctx.fillText(title, pad, pad - 10);
+  pctx.fillStyle = '#888'; pctx.font = '11px sans-serif';
+  pctx.fillText(mx.toFixed(2), 4, pad + 6);
+  pctx.fillText(mn.toFixed(2), 4, pad + H);
+}
+
+function drawScatter() {
+  sctx.clearRect(0, 0, scatter.width, scatter.height);
+  sctx.fillStyle = '#fafafa'; sctx.fillRect(0, 0, scatter.width, scatter.height);
+
+  const valid = templates.filter(t => Array.isArray(t.f) && t.f.length >= 2);
+  if (!valid.length) return;
+
+  const pad = 40;
+  const W = scatter.width - 2 * pad, H = scatter.height - 2 * pad;
+
+  const x0s = valid.map(t => t.f[0]);
+  const x1s = valid.map(t => t.f[1]);
+  let xmin = Math.min(...x0s), xmax = Math.max(...x0s);
+  let ymin = Math.min(...x1s), ymax = Math.max(...x1s);
+  if (!isFinite(xmin) || !isFinite(xmax) || xmax - xmin < 1e-9) { xmin -= 1; xmax += 1; }
+  if (!isFinite(ymin) || !isFinite(ymax) || ymax - ymin < 1e-9) { ymin -= 1; ymax += 1; }
+
+  sctx.strokeStyle = '#eee'; sctx.beginPath();
+  sctx.moveTo(pad, pad + H); sctx.lineTo(pad + W, pad + H);
+  sctx.moveTo(pad, pad);     sctx.lineTo(pad, pad + H);
+  sctx.stroke();
+
+  for (const t of valid) {
+    const px = pad + ((t.f[0] - xmin) / (xmax - xmin)) * W;
+    const py = pad + H - ((t.f[1] - ymin) / (ymax - ymin)) * H;
+    sctx.fillStyle = t.color;
+    sctx.beginPath(); sctx.arc(px, py, 4, 0, Math.PI * 2); sctx.fill();
+  }
+
+  if (Array.isArray(lastFeats) && lastFeats.length >= 2 && lastPred && lastPred.label) {
+    const px = pad + ((lastFeats[0] - xmin) / (xmax - xmin)) * W;
+    const py = pad + H - ((lastFeats[1] - ymin) / (ymax - ymin)) * H;
+    if (isFinite(px) && isFinite(py)) {
+      sctx.strokeStyle = '#111'; sctx.lineWidth = 2;
+      sctx.beginPath(); sctx.arc(px, py, 7, 0, Math.PI * 2); sctx.stroke();
+      sctx.fillStyle = '#111'; sctx.font = '12px sans-serif';
+      sctx.fillText('test → ' + lastPred.label, px + 10, py - 8);
+    }
+  }
+
+  sctx.fillStyle = '#888'; sctx.font = '11px sans-serif';
+  sctx.fillText('feature[0] (band energy ratio)', pad + W / 2 - 70, pad + H + 24);
+  sctx.save();
+  sctx.translate(14, pad + H / 2 + 30); sctx.rotate(-Math.PI / 2);
+  sctx.fillText('feature[1] (std ratio)', 0, 0);
+  sctx.restore();
+
+  let lx = pad;
+  for (const label in colorMap) {
+    sctx.fillStyle = colorMap[label];
+    sctx.fillRect(lx, pad - 22, 10, 10);
+    sctx.fillStyle = '#333';
+    sctx.fillText(label, lx + 14, pad - 13);
+    lx += 60;
+  }
+}
+
+function renderTemplateTable() {
+  tplBody.innerHTML = '';
+  templates.forEach((t, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td>${i}</td>` +
+      `<td><span style="color:${t.color}">●</span> ${t.label}</td>` +
+      `<td>${t.src}</td>` +
+      `<td>${t.duration ? t.duration.toFixed(2) + ' s' : '—'}</td>` +
+      `<td>${t.f.length}</td>`;
+    tplBody.appendChild(tr);
+  });
+  document.getElementById('tplInfo').textContent =
+    `${templates.length} template(s) · labels: ${Object.keys(colorMap).join(', ') || '—'}`;
+}
+
+/* ============================================================
+   8) EVENT HANDLERS
+   ============================================================ */
+
+document.getElementById('addTpl').onclick = async () => {
+  let label = (document.getElementById('tplLabel').value || 'A').trim();
+  if (!label || label === 'undefined') label = 'A';
+  const files = document.getElementById('tplFiles').files;
+  if (!files.length) { alert('Choose one or more audio files.'); return; }
+  const { wavelet, level, mode, win } = opts();
+  for (const file of files) {
+    try {
+      const { data, sr, duration } = await decodeAudioFile(file);
+      const seg = centeredWindow(data, sr, win, 1024);
+      const { feats } = extractFeatures(seg, wavelet, level, mode);
+      templates.push({
+        label, y: label, f: feats, x: seg, sr, duration,
+        src: `upload: ${file.name}`, color: colorFor(label)
+      });
+    } catch (e) {
+      alert('Could not decode ' + file.name + ': ' + e.message);
+    }
+  }
+  renderTemplateTable();
+  drawScatter();
+  document.getElementById('tplFiles').value = '';
+};
+
+document.getElementById('genTpl').onclick = () => {
+  const { wavelet, level, mode } = opts();
+  const fa = parseFloat(document.getElementById('fa').value) || 10;
+  const fb = parseFloat(document.getElementById('fb').value) || 40;
+  const n = Math.max(5, parseInt(document.getElementById('nsamples').value) || 30);
+  const noise = parseFloat(document.getElementById('noise').value) || 0.25;
+  for (let i = 0; i < n; i++) {
+    for (const [label, f] of [['A', fa], ['B', fb]]) {
+      const x = genSignal(f, 1, 512, noise);
+      const seg = centeredWindow(x, 512, 0.5, 1024);
+      const { feats } = extractFeatures(seg, wavelet, level, mode);
+      templates.push({
+        label, y: label, f: feats, x: seg, sr: 512, duration: 1,
+        src: `generated ${f} Hz`, color: colorFor(label)
+      });
+    }
+  }
+  renderTemplateTable();
+  drawScatter();
+};
+
+document.getElementById('clearTpl').onclick = () => {
+  templates = [];
+  colorMap = {}; nextColor = 0;
+  lastX = lastFeats = lastPred = null;
+  renderTemplateTable();
+  drawScatter();
+  featOut.textContent = '—';
+  document.getElementById('testInfo').textContent = '';
+};
+
+document.getElementById('classifyFile').onclick = async () => {
+  if (!templates.length) { alert('Add templates first.'); return; }
+  const f = document.getElementById('testFile').files[0];
+  if (!f) { alert('Choose an audio file.'); return; }
+  const { wavelet, level, mode, k, win } = opts();
+  try {
+    const { data, sr } = await decodeAudioFile(f);
+    const seg = centeredWindow(data, sr, win, 1024);
+    const { coeffs, feats } = extractFeatures(seg, wavelet, level, mode);
+    const pred = knn(templates, feats, k);
+    if (pred.label) { lastX = seg; lastFeats = feats; lastPred = pred; }
+    drawSignal(seg, `Uploaded clip (${f.name}) → predicted: ${pred.label || '?'}`);
+    drawScatter();
+    document.getElementById('testInfo').innerHTML =
+      `<span class="badge">Predicted: ${pred.label || '?'}</span> · ` +
+      `nearest: ` + pred.distances.map(d => `${d.y}:${d.d.toFixed(3)}`).join(', ');
+    featOut.textContent =
+      `Feature vector (dim ${feats.length}):\n` +
+      feats.map((v, i) => `f[${i}] = ${v.toFixed(6)}`).join('\n') +
+      `\n\nSubband lengths: ` + coeffs.map(c => c.length).join(', ');
+  } catch (e) {
+    alert('Decode failed: ' + e.message);
+  }
+};
+
+document.getElementById('classifyGen').onclick = () => {
+  if (!templates.length) { alert('Add templates first.'); return; }
+  const { wavelet, level, mode, k } = opts();
+  const f = parseFloat(document.getElementById('ftest').value) || 10;
+  const noise = parseFloat(document.getElementById('noise').value) || 0.25;
+  const x = genSignal(f, 1, 512, noise);
+  const seg = centeredWindow(x, 512, 0.5, 1024);
+  const { coeffs, feats } = extractFeatures(seg, wavelet, level, mode);
+  const pred = knn(templates, feats, k);
+  if (pred.label) { lastX = seg; lastFeats = feats; lastPred = pred; }
+  drawSignal(seg, `Generated clip (${f} Hz) → predicted: ${pred.label || '?'}`);
+  drawScatter();
+  document.getElementById('testInfo').innerHTML =
+    `<span class="badge">Predicted: ${pred.label || '?'}</span> · ` +
+    `nearest: ` + pred.distances.map(d => `${d.y}:${d.d.toFixed(3)}`).join(', ');
+  featOut.textContent =
+    `Feature vector (dim ${feats.length}):\n` +
+    feats.map((v, i) => `f[${i}] = ${v.toFixed(6)}`).join('\n') +
+    `\n\nSubband lengths: ` + coeffs.map(c => c.length).join(', ');
+};
+</script>
+</body>
+</html>
