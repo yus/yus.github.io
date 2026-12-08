@@ -259,6 +259,7 @@ function euclid(a, b) {
 
 function knn(train, query, k) {
   if (!train.length) return { label: null, distances: [] };
+  if (!query.length) return { label: null, distances: [] };
   const dists = train.map(t => ({ d: euclid(t.f, query), y: t.y }));
   dists.sort((a, b) => a.d - b.d);
   const votes = {};
@@ -424,14 +425,14 @@ function drawScatter() {
     sctx.beginPath(); sctx.arc(px, py, 4, 0, Math.PI * 2); sctx.fill();
   }
 
-  if (lastFeats && lastPred) {
-    const px = pad + ((lastFeats[0] - xmin) / (xmax - xmin)) * W;
-    const py = pad + H - ((lastFeats[1] - ymin) / (ymax - ymin)) * H;
-    sctx.strokeStyle = '#111'; sctx.lineWidth = 2;
-    sctx.beginPath(); sctx.arc(px, py, 7, 0, Math.PI * 2); sctx.stroke();
-    sctx.fillStyle = '#111'; sctx.font = '12px sans-serif';
-    sctx.fillText('test → ' + (lastPred.label ?? '?'), px + 10, py - 8);
-  }
+  if (lastFeats && lastPred && lastPred.label) {
+     const px = pad + ((lastFeats[0] - xmin) / (xmax - xmin)) * W;
+     const py = pad + H - ((lastFeats[1] - ymin) / (ymax - ymin)) * H;
+     sctx.strokeStyle = '#111'; sctx.lineWidth = 2;
+     sctx.beginPath(); sctx.arc(px, py, 7, 0, Math.PI * 2); sctx.stroke();
+     sctx.fillStyle = '#111'; sctx.font = '12px sans-serif';
+     sctx.fillText('test → ' + lastPred.label, px + 10, py - 8);
+   }
 
   sctx.fillStyle = '#888'; sctx.font = '11px sans-serif';
   sctx.fillText('feature[0] (band energy ratio)', pad + W / 2 - 70, pad + H + 24);
@@ -535,7 +536,7 @@ document.getElementById('classifyFile').onclick = async () => {
     const seg = centeredWindow(data, sr, win, 1024);
     const { coeffs, feats } = extractFeatures(seg, wavelet, level, mode);
     const pred = knn(templates, feats, k);
-    lastX = seg; lastFeats = feats; lastPred = pred;
+    if (pred.label) { lastX = seg; lastFeats = feats; lastPred = pred; }
     drawSignal(seg, `Uploaded clip (${f.name}) → predicted: ${pred.label ?? '?'}`);
     drawScatter();
     document.getElementById('testInfo').innerHTML =
@@ -559,7 +560,7 @@ document.getElementById('classifyGen').onclick = () => {
   const seg = centeredWindow(x, 512, 0.5, 1024);
   const { coeffs, feats } = extractFeatures(seg, wavelet, level, mode);
   const pred = knn(templates, feats, k);
-  lastX = seg; lastFeats = feats; lastPred = pred;
+  if (pred.label) { lastX = seg; lastFeats = feats; lastPred = pred; }
   drawSignal(seg, `Generated clip (${f} Hz) → predicted: ${pred.label ?? '?'}`);
   drawScatter();
   document.getElementById('testInfo').innerHTML =
